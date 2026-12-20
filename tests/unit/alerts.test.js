@@ -104,3 +104,16 @@ test('config: Рудки by default, bad oblast falls back, no token in config',
   assert.equal(normalizeConfig({ alerts: { oblast: '99' } }).alerts.oblast, '27');
   assert.equal(normalizeConfig({ alerts: { token: 'x' } }).alerts.token, undefined);
 });
+
+test('cleanToken: pulls the token out of whatever was pasted', async () => {
+  const { cleanToken } = await import('../../src/lib/alerts.js');
+  const t = '0123456789abcdef0123456789abcdef01234567abcdef';
+  assert.equal(cleanToken(t), t);
+  assert.equal(cleanToken(`  ${t}\n`), t);
+  assert.equal(cleanToken(`​${t.slice(0, 20)}​${t.slice(20)}﻿`), t); // invisible characters from a mail page
+  assert.equal(cleanToken(`Ваш токен: ${t}. Дякуємо!`), t);
+  assert.equal(cleanToken(`Bearer ${t}`), t);
+  assert.equal(cleanToken('токен'), '');
+  assert.equal(cleanToken(''), '');
+  assert.equal(cleanToken(undefined), '');
+});

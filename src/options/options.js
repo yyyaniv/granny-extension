@@ -3,7 +3,7 @@ import { normalizeConfig, migrateConfig, normalizeEntry, validateEntry, validate
 import { DAY_NAMES_SHORT } from '../lib/datetime.js';
 import { getFolderId, listSaved, createCategory, deleteCategory } from '../lib/saved.js';
 import { PROVIDERS, providerFor } from '../lib/power-providers.js';
-import { OBLASTS } from '../lib/alerts.js';
+import { OBLASTS, cleanToken } from '../lib/alerts.js';
 import { geocodeUrl, parseGeocode, parsePlaceQuery, geocodeNames, mergePlaces } from '../lib/weather.js';
 
 const $ = (id) => document.getElementById(id);
@@ -248,6 +248,8 @@ const ALERT_ERRORS = {
   limit: 'Забагато запитів, спробуйте за хвилину.',
   blocked: 'alerts.in.ua не пускає з цієї адреси (403).',
   offline: 'Немає зв’язку з alerts.in.ua. Перевірте інтернет.',
+  'bad-token': 'Це не схоже на токен. Скопіюйте з листа лише сам токен (довгий набір латинських літер і цифр).',
+  'old-version': 'Помічник оновився, але ще працює попередня версія. Натисніть «🔄 Перезапустити помічник»: за хвилину тривоги з’являться на головній.',
   'no-token': 'Токен ще не введено.',
 };
 
@@ -262,9 +264,10 @@ async function showAlertsState(result) {
   const { alertsToken, alertsCache } = await chrome.storage.local.get(['alertsToken', 'alertsCache']);
   let text = alertsToken ? 'Токен збережено.' : 'Токен ще не введено: тривоги на головній не показуються.';
   if (result && result.ok && !result.skipped) text = `✅ Працює: зараз в Україні ${result.count} активних тривог і загроз.`;
-  else if (result && !result.ok) text = `❌ ${ALERT_ERRORS[result.error] || `Помилка: ${result.error}`}`;
+  else if (result && !result.ok) text = `❌ ${ALERT_ERRORS[result.error] || `Помилка: ${result.error}`}${result.detail ? ` (${result.detail})` : ''}`;
   else if (alertsToken && alertsCache && alertsCache.at) text += ` Останнє оновлення о ${new Date(alertsCache.at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })}.`;
   $('alerts-state').textContent = text;
+  $('alerts-reload').hidden = !(result && result.error === 'old-version');
 }
 
 function initAlerts() {
@@ -274,14 +277,18 @@ function initAlerts() {
   $('alerts-raion').addEventListener('change', (e) => { cfg.alerts.raion = e.target.value.trim(); persist(); });
   $('alerts-hromada').addEventListener('change', (e) => { cfg.alerts.hromada = e.target.value.trim(); persist(); });
   $('alerts-save').addEventListener('click', async () => {
-    const token = $('alerts-token').value.trim();
-    if (!token) { $('alerts-state').textContent = 'Вставте токен у поле вище.'; return; }
+    const raw = $('alerts-token').value.trim();
+    if (!raw) { $('alerts-state').textContent = 'Вставте токен у поле вище.'; return; }
+    const token = cleanToken(raw);
+    if (!token) { showAlertsState({ ok: false, error: 'bad-token' }); return; }
     await chrome.storage.local.set({ alertsToken: token });
     $('alerts-token').value = '';
     $('alerts-state').textContent = 'Перевіряю…';
+    // No answer: the background is still the previous version (it reloads itself only at a quiet moment).
     const r = await chrome.runtime.sendMessage({ type: 'alerts-refresh', force: true }).catch(() => null);
-    showAlertsState(r || { ok: false, error: 'offline' });
+    showAlertsState(r && typeof r.ok === 'boolean' ? r : { ok: false, error: 'old-version' });
   });
+  $('alerts-reload').addEventListener('click', () => chrome.runtime.reload());
   $('alerts-clear').addEventListener('click', async () => {
     await chrome.storage.local.remove(['alertsToken', 'alertsCache']);
     showAlertsState();

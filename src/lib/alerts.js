@@ -60,6 +60,16 @@ const THREATS = {
   air_defense: 'працює ППО',
 };
 
+/**
+ * Whatever was pasted (a whole line of the e-mail, «Bearer …», invisible characters from the mail page) -> the token
+ * itself, or ''. A non-Latin character in the header makes fetch throw before sending anything («немає зв'язку»).
+ */
+export function cleanToken(text) {
+  const s = String(text || '').replace(/[\u00AD\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF]/g, '');
+  const runs = s.match(/[A-Za-z0-9_-]{16,}/g) || [];
+  return runs.reduce((a, b) => (b.length > a.length ? b : a), '');
+}
+
 export const alertLabel = (type) => ALERT_TYPES[type] || 'Тривога';
 export const threatLabels = (threats) => [...new Set((threats || []).map((t) => THREATS[t]).filter(Boolean))];
 

@@ -5,7 +5,7 @@ import { shouldReloadNow } from './lib/update.js';
 import { nextOccurrences, currentWindows } from './lib/schedule.js';
 import { resolveChannel } from './lib/resolve-channel.js';
 import { localDateKey } from './lib/resolver.js';
-import { ALERTS_URL, compactAlerts } from './lib/alerts.js';
+import { ALERTS_URL, compactAlerts, cleanToken } from './lib/alerts.js';
 import { loadNews } from './pages/news-data.js';
 
 const HOME = 'src/pages/home.html';
@@ -171,8 +171,10 @@ function refreshAlerts(force = false) {
 }
 
 async function refreshAlertsNow(force) {
-  const { alertsToken: token, alertsCache: c } = await chrome.storage.local.get(['alertsToken', 'alertsCache']);
-  if (!token) return { ok: false, error: 'no-token' };
+  const { alertsToken, alertsCache: c } = await chrome.storage.local.get(['alertsToken', 'alertsCache']);
+  if (!alertsToken) return { ok: false, error: 'no-token' };
+  const token = cleanToken(alertsToken);
+  if (!token) return { ok: false, error: 'bad-token' };
   if (!force && !(await loadConfig()).alerts.enabled) return { ok: false, error: 'off' };
   const now = Date.now();
   if (now - alertsLast < (force ? 5000 : ALERTS_GAP)) return { ok: true, skipped: true };
@@ -192,11 +194,12 @@ async function refreshAlertsNow(force) {
       return { ok: false, error };
     }
     const alerts = compactAlerts(await res.json());
-    await save({ at: now, alerts, lastModified: res.headers.get('last-modified') || '', error: '' });
+    await save({ at: now, alerts, lastModified: res.headers.get('last-modified') || '', error: '', detail: '' });
     return { ok: true, count: alerts.length };
-  } catch {
-    await save({ ...(c || {}), error: 'offline' });
-    return { ok: false, error: 'offline' };
+  } catch (e) {
+    const detail = String((e && e.message) || e).slice(0, 200);
+    await save({ ...(c || {}), error: 'offline', detail });
+    return { ok: false, error: 'offline', detail };
   }
 }
 
