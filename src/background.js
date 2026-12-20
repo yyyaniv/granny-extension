@@ -6,6 +6,7 @@ import { nextOccurrences, currentWindows } from './lib/schedule.js';
 import { resolveChannel } from './lib/resolve-channel.js';
 import { localDateKey } from './lib/resolver.js';
 import { ALERTS_URL, compactAlerts } from './lib/alerts.js';
+import { loadNews } from './pages/news-data.js';
 
 const HOME = 'src/pages/home.html';
 const REMINDER = 'src/pages/reminder.html';
@@ -36,6 +37,9 @@ function serial(fn) {
   return queue;
 }
 
+// Periodic alarms of their own (everything else is a schedule alarm «kind|entryId|start»).
+const OWN_ALARMS = new Set(['tick', 'alerts', 'news']);
+
 function rebuildAlarms() {
   return serial(rebuildAlarmsNow);
 }
@@ -49,12 +53,13 @@ async function rebuildAlarmsNow() {
   }
   const existing = await chrome.alarms.getAll();
   for (const a of existing) {
-    if (a.name !== 'tick' && a.name !== 'alerts' && !wanted.has(a.name)) await chrome.alarms.clear(a.name);
+    if (!OWN_ALARMS.has(a.name) && !wanted.has(a.name)) await chrome.alarms.clear(a.name);
   }
   const have = new Set(existing.map((a) => a.name));
   for (const [name, when] of wanted) if (!have.has(name)) chrome.alarms.create(name, { when });
   if (!have.has('tick')) chrome.alarms.create('tick', { periodInMinutes: 1 });
   if (!have.has('alerts')) chrome.alarms.create('alerts', { periodInMinutes: 1 });
+  if (!have.has('news')) chrome.alarms.create('news', { delayInMinutes: 1, periodInMinutes: 30 });
   // We may have woken up inside a warning window (e.g. Chrome just started).
   for (const w of currentWindows(cfg.schedule, now)) await fireWarn(cfg, w.entryId, w.startTime);
 }
@@ -195,11 +200,20 @@ async function refreshAlertsNow(force) {
   }
 }
 
+// ---------- news ----------
+// Every 30 minutes, while there is internet, so the news page has recent news even when the power (and the
+// router) goes off. loadNews keeps the old copy when a feed does not answer.
+async function refreshNews() {
+  const cfg = await loadConfig();
+  if (cfg.news.length) await loadNews(cfg.news);
+}
+
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'alerts') refreshAlerts().catch(() => {});
+  if (alarm.name === 'news') refreshNews().catch(() => {});
 });
 
-chrome.alarms.onAlarm.addListener((alarm) => alarm.name !== 'alerts' && serial(async () => {
+chrome.alarms.onAlarm.addListener((alarm) => alarm.name !== 'alerts' && alarm.name !== 'news' && serial(async () => {
   if (alarm.name !== 'tick') {
     const [kind, entryId, start] = alarm.name.split('|');
     const cfg = await loadConfig();

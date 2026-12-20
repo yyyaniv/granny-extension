@@ -129,3 +129,25 @@ test('weather: villages known only by their Latin name (Рудки -> Rudky)', (
   // a region that matches nothing does not hide the results
   assert.equal(mergePlaces({ name: 'Рудки', region: 'Київська' }, [{ query: 'Rudky', places: rudky }]).length, 2);
 });
+
+test('pruneFeed drops items published more than KEEP_DAYS before the fetch, keeps undated ones', async () => {
+  const { pruneFeed, KEEP_DAYS } = await import('../../src/lib/feeds.js');
+  const at = Date.parse('2026-12-27T12:00:00');
+  const day = 86400000;
+  const items = [{ link: 'a', date: at - day }, { link: 'b', date: at - (KEEP_DAYS + 1) * day }, { link: 'c', date: 0 }];
+  assert.deepEqual(pruneFeed(items, at).map((i) => i.link), ['a', 'c']);
+  assert.deepEqual(pruneFeed(undefined, at), []);
+});
+
+test('freshNews: only today and yesterday; after a long outage all of them with the newest day', async () => {
+  const { freshNews, formatDay } = await import('../../src/lib/feeds.js');
+  const now = new Date(2026, 11, 27, 9, 0).getTime();
+  const at = (d, h) => new Date(2026, 11, d, h, 0).getTime();
+  const r = freshNews([{ link: 'a', date: at(27, 8) }, { link: 'b', date: at(26, 0) }, { link: 'c', date: at(25, 23) }, { link: 'd', date: 0 }], now);
+  assert.deepEqual(r.items.map((i) => i.link), ['a', 'b']);
+  assert.equal(r.staleDay, 0);
+  const old = freshNews([{ link: 'x', date: at(24, 18) }, { link: 'y', date: at(24, 10) }], now);
+  assert.deepEqual(old.items.map((i) => i.link), ['x', 'y']);
+  assert.equal(formatDay(old.staleDay), '24 грудня');
+  assert.deepEqual(freshNews([], now), { items: [], staleDay: 0 });
+});

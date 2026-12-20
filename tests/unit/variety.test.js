@@ -134,3 +134,22 @@ test('migrate: idempotent, no-op on new version, input not mutated, fresh instal
   assert.equal(fresh.config.topics, undefined);
   assert.equal(fresh.version, CONFIG_VERSION);
 });
+
+test('migrateNews (v5): appends Дзеркало тижня and Громадське радіо once, keeps own sources and order', async () => {
+  const { migrateNews, defaultNews } = await import('../../src/lib/config.js');
+  const mine = [{ id: 'espreso', name: 'Еспресо', icon: '☕', url: 'https://espreso.tv/rss' }, { id: 'n1', name: 'Моє', icon: '📰', url: 'https://example.org/rss' }];
+  const out = migrateNews(mine, 4);
+  assert.deepEqual(out.map((n) => n.id), ['espreso', 'n1', 'zn', 'hromradio']);
+  assert.equal(migrateNews(out, 4), null); // already there: nothing to do
+  assert.equal(migrateNews(mine, 5), null);
+  assert.equal(migrateNews(undefined, 4), null); // fresh install: the defaults have them
+  const withZn = migrateNews([{ id: 'x', name: 'ZN', icon: '📰', url: 'https://www.zn.ua/rss/full.rss' }], 4);
+  assert.deepEqual(withZn.map((n) => n.id), ['x', 'hromradio']);
+  assert.ok(defaultNews().some((n) => n.id === 'zn') && defaultNews().some((n) => n.id === 'hromradio'));
+});
+
+test('migrateConfig from v4 does not bring back a removed «news» topic', () => {
+  const topics = defaultTopics().filter((t) => t.id !== 'news');
+  const { config } = migrateConfig({ topics }, 4);
+  assert.ok(!config.topics.some((t) => t.id === 'news'));
+});

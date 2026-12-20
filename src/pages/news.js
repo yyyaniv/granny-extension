@@ -1,5 +1,5 @@
 import { loadConfig } from '../lib/storage.js';
-import { isReadable, formatWhen } from '../lib/feeds.js';
+import { isReadable, formatWhen, formatDay, freshNews } from '../lib/feeds.js';
 import { loadNews } from './news-data.js';
 import { enableNav, enableScrollButtons, el, focusItem, goHome, backButton, BACK_LABEL } from './nav.js';
 
@@ -103,10 +103,20 @@ async function init() {
   renderSide();
   if (!sources.length) { $('msg').textContent = 'Джерела новин не налаштовані.'; return; }
   const r = await loadNews(sources);
-  items = r.items;
-  $('msg').textContent = !items.length
-    ? 'Не вдалося завантажити новини. Перевірте інтернет і спробуйте пізніше.'
-    : r.failed.length ? `Зараз не відповідає: ${r.failed.join(', ')}` : '';
+  const f = freshNews(r.items);
+  items = f.items;
+  const lines = [];
+  if (!items.length) {
+    lines.push(r.offline ? '📴 Немає інтернету, а збережених новин ще немає. Спробуйте пізніше.'
+      : 'Не вдалося завантажити новини. Перевірте інтернет і спробуйте пізніше.');
+  } else if (r.offline) {
+    lines.push(`📴 Немає інтернету. Новини збережені ${formatWhen(r.savedAt)}.`);
+  } else if (r.failed.length) {
+    lines.push(`Зараз не відповідає: ${r.failed.join(', ')}`);
+  }
+  if (items.length && f.staleDay) lines.push(`Свіжіших новин немає: це новини за ${formatDay(f.staleDay)}.`);
+  $('msg').textContent = lines.join(' ');
+  $('msg').classList.toggle('error', Boolean(r.offline || f.staleDay || !items.length));
   $('msg').hidden = !$('msg').textContent;
   renderList();
   if (!focusLastOpened()) focusFirstCard();

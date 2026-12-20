@@ -23,7 +23,7 @@ test('defaults', () => {
   assert.equal(c.tiles[0].url, 'https://www.youtube.com/');
   assert.equal(c.topics.length, 5);
   assert.deepEqual(c.topics.map((t) => t.id), ['recipes', 'garden', 'news', 'health', 'stories']);
-  assert.deepEqual(c.news.map((n) => n.id), ['espreso', 'pravda', 'suspilne']);
+  assert.deepEqual(c.news.map((n) => n.id), ['espreso', 'pravda', 'suspilne', 'zn', 'hromradio']);
   assert.equal(c.weather.city, 'Рудки');
   assert.deepEqual([c.weather.lat, c.weather.lon], [49.653, 23.487]);
   assert.ok(c.topics[0].items.includes('борщ український'));

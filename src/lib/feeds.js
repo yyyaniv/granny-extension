@@ -94,3 +94,38 @@ export function formatWhen(ms, now = Date.now()) {
   if (dayKey(d) === dayKey(yesterday)) return `вчора о ${time}`;
   return `${d.getDate()} ${MONTHS[d.getMonth()]} о ${time}`;
 }
+
+const DAY = 86400000;
+/** The cache keeps a feed's items published at most this many days before it was fetched. */
+export const KEEP_DAYS = 3;
+
+/** Items fetched at `at` -> without the ones published more than KEEP_DAYS before that (undated ones stay). */
+export function pruneFeed(items, at) {
+  const min = at - KEEP_DAYS * DAY;
+  return (items || []).filter((i) => i && (!i.date || i.date >= min));
+}
+
+function startOfYesterday(now) {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - 1);
+  return d.getTime();
+}
+
+/**
+ * Only today's and yesterday's news: -> { items, staleDay: 0 }. When there are none (a long outage),
+ * all of them, so the page is never empty, and staleDay = the newest one's time for «новини за 24 грудня».
+ */
+export function freshNews(items, now = Date.now()) {
+  const list = items || [];
+  const from = startOfYesterday(now);
+  const fresh = list.filter((i) => i.date >= from);
+  if (fresh.length || !list.length) return { items: fresh, staleDay: 0 };
+  return { items: list, staleDay: Math.max(0, ...list.map((i) => i.date || 0)) };
+}
+
+/** "24 грудня". */
+export function formatDay(ms) {
+  const d = new Date(ms);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}

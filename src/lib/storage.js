@@ -1,4 +1,4 @@
-import { normalizeConfig, migrateConfig, migrateWeather, CONFIG_VERSION } from './config.js';
+import { normalizeConfig, migrateConfig, migrateWeather, migrateNews, CONFIG_VERSION } from './config.js';
 
 const KEYS = ['cfg_tiles', 'cfg_schedule', 'cfg_topics', 'cfg_flags', 'cfg_version', 'cfg_news', 'cfg_weather', 'cfg_power', 'cfg_alerts'];
 
@@ -13,6 +13,8 @@ export async function ensureMigrated(s) {
   if (changed) { out.cfg_topics = config.topics; write.cfg_topics = config.topics; }
   const weather = migrateWeather(stored.cfg_weather, from);
   if (weather) { out.cfg_weather = weather; write.cfg_weather = weather; }
+  const news = migrateNews(stored.cfg_news, from);
+  if (news) { out.cfg_news = news; write.cfg_news = news; }
   try { await chrome.storage.sync.set(write); } catch { /* quota/offline: still use migrated data */ }
   return out;
 }

@@ -22,7 +22,7 @@ export function defaultTiles() {
 
 // Schema version of stored config. 2 = bigger topic pools + «Історії» topic; 3 = «Новини» topic;
 // 4 = weather town Рудки instead of the old default Львів.
-export const CONFIG_VERSION = 4;
+export const CONFIG_VERSION = 5;
 
 // Topic lists shipped in 1.0.0 (kept to recognise untouched installs when migrating).
 const OLD_DEFAULT_ITEMS = {
@@ -106,7 +106,7 @@ export function migrateConfig(raw, fromVersion) {
     topics.push(fresh.find((d) => d.id === 'stories'));
     changed = true;
   }
-  if (!topics.some((t) => t && t.id === 'news')) {
+  if (from < 4 && !topics.some((t) => t && t.id === 'news')) {
     // right after «Город» when it is there
     const at = topics.findIndex((t) => t && t.id === 'garden');
     topics.splice(at >= 0 ? at + 1 : topics.length, 0, fresh.find((d) => d.id === 'news'));
@@ -120,7 +120,24 @@ export function defaultNews() {
     { id: 'espreso', name: 'Еспресо', icon: '☕', url: 'https://espreso.tv/rss' },
     { id: 'pravda', name: 'Українська правда', icon: '📰', url: 'https://www.pravda.com.ua/rss/view_news/' },
     { id: 'suspilne', name: 'Суспільне', icon: '📻', url: 'https://suspilne.media/rss/all.rss' },
+    ...NEWS_V5,
   ];
+}
+
+// Added in CONFIG_VERSION 5: both are on the IMI «white list», not in the TV marathon, and give the full text.
+const NEWS_V5 = [
+  { id: 'zn', name: 'Дзеркало тижня', icon: '🪞', url: 'https://zn.ua/ukr/rss/full.rss' },
+  { id: 'hromradio', name: 'Громадське радіо', icon: '🎙', url: 'https://hromadske.radio/feed' },
+];
+
+/** Stored news sources before CONFIG_VERSION 5 -> with the new sources appended (unless already there), or null. */
+export function migrateNews(news, fromVersion) {
+  const from = Number(fromVersion) || 1;
+  if (from >= 5 || !Array.isArray(news)) return null;
+  const host = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return ''; } };
+  const have = new Set(news.map((n) => n && host(n.url)));
+  const add = NEWS_V5.filter((n) => !have.has(host(n.url)) && !news.some((x) => x && x.id === n.id));
+  return add.length ? [...news, ...add.map((n) => ({ ...n }))] : null;
 }
 
 // Рудки, Самбірський район, Львівська область.
