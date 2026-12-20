@@ -70,7 +70,7 @@ function openArticle(item, from) {
   $('a-sub').textContent = [sourceName(item.source), formatWhen(item.date)].filter(Boolean).join(' · ');
   $('a-img').hidden = !item.image;
   if (item.image) $('a-img').src = item.image; else $('a-img').removeAttribute('src');
-  $('a-body').replaceChildren(...item.paras.map((p) => el('p', { tabindex: '0', 'data-nav': true, text: p })));
+  $('a-body').replaceChildren(...item.paras.map((p) => el('p', { text: p }))); // read by scrolling, not by paragraph
   $('a-site').href = item.link;
   $('page').hidden = true;
   $('article').hidden = false;
@@ -122,12 +122,13 @@ async function init() {
   if (!focusLastOpened()) focusFirstCard();
 }
 
-enableNav({ onEscape: () => (reading() ? back() : goHome()) });
+enableNav({ onEscape: () => (reading() ? back() : goHome()), freeScroll: reading });
 init().then(() => {
   corner = enableScrollButtons(() => (reading()
     ? [...document.querySelectorAll('#a-body p')]
     : [...document.querySelectorAll('#list .vcard')]), {
     back: () => (reading() ? back() : goHome()),
     backLabel: () => (reading() ? '◀ До новин' : BACK_LABEL),
+    freeScroll: reading,
   });
 });

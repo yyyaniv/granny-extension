@@ -45,6 +45,48 @@ export function animateScrollTo(y, ms = STEP_MS) {
   raf = requestAnimationFrame(frame);
 }
 
+// ---------- free scrolling (the news reader): a tap moves a little, holding scrolls smoothly ----------
+// For reading long text: «next paragraph» jumps skip the rest of a paragraph taller than the screen.
+const TAP_MS = 200;
+const HOLD_DELAY = 300; // ms of holding before the smooth glide starts
+const HOLD_SPEED = 420; // px per second
+let holdTimer = 0;
+let holdRaf = 0;
+let holdDir = 0;
+
+/** A tap: about a quarter of the window (a few lines of the big reader text). */
+export function scrollTap(dir) {
+  animateScrollTo(window.scrollY + dir * Math.max(120, Math.round(window.innerHeight * 0.25)), TAP_MS);
+}
+
+/** Press: one tap now, then (while still held) a constant-speed glide until stopHold(). */
+export function startHold(dir) {
+  stopHold();
+  holdDir = dir;
+  scrollTap(dir);
+  holdTimer = setTimeout(() => {
+    cancelAnimationFrame(raf);
+    let last = performance.now();
+    const frame = (now) => {
+      window.scrollBy({ top: (dir * HOLD_SPEED * (now - last)) / 1000, behavior: 'instant' });
+      last = now;
+      holdRaf = requestAnimationFrame(frame);
+    };
+    holdRaf = requestAnimationFrame(frame);
+  }, HOLD_DELAY);
+}
+
+export function stopHold() {
+  clearTimeout(holdTimer);
+  cancelAnimationFrame(holdRaf);
+  holdTimer = 0;
+  holdRaf = 0;
+  holdDir = 0;
+}
+
+window.addEventListener('blur', stopHold);
+document.addEventListener('visibilitychange', stopHold);
+
 const margin = (el, prop, min) => Math.max(min, parseFloat(getComputedStyle(el)[prop]) || 0);
 /** Scrolls so `el` is fully visible (respects CSS scroll-margin, e.g. under a sticky bar). */
 export function scrollItemIntoView(el, block = 'nearest') {
@@ -113,9 +155,16 @@ function move(key, all, cur) {
   return best || list[(cur + (down ? 1 : -1) + n) % n];
 }
 
-/** @param {{onEscape?: () => void, escapeGoesHome?: boolean}} opts */
+/**
+ * freeScroll(): while it returns true, Up/Down scroll the page (a tap a little, held smoothly) instead of
+ * jumping between items; Left/Right still move between the buttons.
+ * @param {{onEscape?: () => void, escapeGoesHome?: boolean, freeScroll?: () => boolean}} opts
+ */
 export function enableNav(opts = {}) {
-  const { onEscape, escapeGoesHome = true } = opts;
+  const { onEscape, escapeGoesHome = true, freeScroll = () => false } = opts;
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') stopHold();
+  });
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (isTyping(e.target)) return;
@@ -126,6 +175,15 @@ export function enableNav(opts = {}) {
     }
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
       if (e.key === ' ' && e.target && e.target.tagName === 'A') { e.preventDefault(); e.target.click(); }
+      return;
+    }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && freeScroll()) {
+      e.preventDefault();
+      const dir = e.key === 'ArrowDown' ? 1 : -1;
+      if (e.repeat && holdDir === dir) return; // already gliding
+      // nothing stays focused while reading, so Enter cannot press «◀ До новин» by accident
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      startHold(dir);
       return;
     }
     const list = navItems();
@@ -143,11 +201,12 @@ export function enableNav(opts = {}) {
  * Floating corner (bottom right), shown only when the page is taller than the window: "▲ Вгору" / "▼ Вниз"
  * (each click moves one target from getTargets() at constant speed) and "◀ Назад", always at hand while scrolling.
  * back() / backLabel() default to the home page; the news reader and the saved-page dialog pass their own.
+ * While freeScroll() is true (the news reader) ▲ ▼ are press-and-hold: a little per press, smoothly while held.
  * @param {() => Element[]} getTargets
- * @param {{back?: () => void, backLabel?: () => string}} [opts]
+ * @param {{back?: () => void, backLabel?: () => string, freeScroll?: () => boolean}} [opts]
  */
 export function enableScrollButtons(getTargets, opts = {}) {
-  const { back = goHome, backLabel = () => BACK_LABEL } = opts;
+  const { back = goHome, backLabel = () => BACK_LABEL, freeScroll = () => false } = opts;
   let clickAt = 0;
   const step = (dir) => {
     const now = performance.now();
@@ -161,7 +220,18 @@ export function enableScrollButtons(getTargets, opts = {}) {
     if (els[i].hasAttribute('data-nav')) els[i].focus({ preventScroll: true });
     animateScrollTo(tops[i]);
   };
-  const btn = (label, dir) => el('button', { class: 'big accent', type: 'button', onclick: () => step(dir) }, label);
+  // In free-scroll mode press-and-hold: a short press moves a little, holding glides until released.
+  const btn = (label, dir) => {
+    const b = el('button', { class: 'big accent', type: 'button', onclick: () => { if (!freeScroll()) step(dir); } }, label);
+    b.addEventListener('pointerdown', (e) => {
+      if (!freeScroll() || e.button !== 0) return;
+      e.preventDefault();
+      try { b.setPointerCapture(e.pointerId); } catch { /* old browsers */ }
+      startHold(dir);
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, stopHold);
+    return b;
+  };
   const backBtn = el('button', { class: 'big muted back', type: 'button', onclick: () => back() }, backLabel());
   const box = el('div', { class: 'scrollbtns' }, btn('▲ Вгору', -1), btn('▼ Вниз', 1), backBtn);
   document.body.append(box);

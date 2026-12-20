@@ -1,6 +1,6 @@
 {
   "name": "granny-extension",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "private": true,
   "type": "module",
   "description": "Chrome extension for grandmother (Ukrainian UI)",
