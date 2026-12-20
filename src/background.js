@@ -5,6 +5,7 @@ import { shouldReloadNow } from './lib/update.js';
 import { nextOccurrences, currentWindows } from './lib/schedule.js';
 import { resolveChannel } from './lib/resolve-channel.js';
 import { localDateKey } from './lib/resolver.js';
+import { ALERTS_URL, compactAlerts } from './lib/alerts.js';
 
 const HOME = 'src/pages/home.html';
 const REMINDER = 'src/pages/reminder.html';
@@ -48,11 +49,12 @@ async function rebuildAlarmsNow() {
   }
   const existing = await chrome.alarms.getAll();
   for (const a of existing) {
-    if (a.name !== 'tick' && !wanted.has(a.name)) await chrome.alarms.clear(a.name);
+    if (a.name !== 'tick' && a.name !== 'alerts' && !wanted.has(a.name)) await chrome.alarms.clear(a.name);
   }
   const have = new Set(existing.map((a) => a.name));
   for (const [name, when] of wanted) if (!have.has(name)) chrome.alarms.create(name, { when });
   if (!have.has('tick')) chrome.alarms.create('tick', { periodInMinutes: 1 });
+  if (!have.has('alerts')) chrome.alarms.create('alerts', { periodInMinutes: 1 });
   // We may have woken up inside a warning window (e.g. Chrome just started).
   for (const w of currentWindows(cfg.schedule, now)) await fireWarn(cfg, w.entryId, w.startTime);
 }
@@ -149,7 +151,55 @@ async function fireStart(cfg, entryId, startTime) {
   }
 }
 
-chrome.alarms.onAlarm.addListener((alarm) => serial(async () => {
+// ---------- air raid alerts (alerts.in.ua) ----------
+// Once a minute plus on demand from the pages (never more often than every 20 s): the API allows 8–10 requests
+// a minute per IP. The token is only in storage.local. alertsCache.at moves only on a good answer, so the pages
+// see old data as old (and say «невідомо», not «тривоги немає»).
+const ALERTS_GAP = 20000;
+let alertsLast = 0;
+let alertsQueue = Promise.resolve();
+
+function refreshAlerts(force = false) {
+  const run = alertsQueue.then(() => refreshAlertsNow(force));
+  alertsQueue = run.catch(() => {});
+  return run;
+}
+
+async function refreshAlertsNow(force) {
+  const { alertsToken: token, alertsCache: c } = await chrome.storage.local.get(['alertsToken', 'alertsCache']);
+  if (!token) return { ok: false, error: 'no-token' };
+  if (!force && !(await loadConfig()).alerts.enabled) return { ok: false, error: 'off' };
+  const now = Date.now();
+  if (now - alertsLast < (force ? 5000 : ALERTS_GAP)) return { ok: true, skipped: true };
+  alertsLast = now;
+  const save = (v) => chrome.storage.local.set({ alertsCache: v });
+  const headers = { Authorization: `Bearer ${token}` };
+  if (c && c.lastModified && Array.isArray(c.alerts)) headers['If-Modified-Since'] = c.lastModified;
+  try {
+    const res = await fetch(ALERTS_URL, { headers, cache: 'no-store', credentials: 'omit' });
+    if (res.status === 304 && c && Array.isArray(c.alerts)) {
+      await save({ ...c, at: now, error: '' });
+      return { ok: true, count: c.alerts.length };
+    }
+    if (!res.ok) {
+      const error = { 401: 'token', 403: 'blocked', 429: 'limit' }[res.status] || `http-${res.status}`;
+      await save({ ...(c || {}), error });
+      return { ok: false, error };
+    }
+    const alerts = compactAlerts(await res.json());
+    await save({ at: now, alerts, lastModified: res.headers.get('last-modified') || '', error: '' });
+    return { ok: true, count: alerts.length };
+  } catch {
+    await save({ ...(c || {}), error: 'offline' });
+    return { ok: false, error: 'offline' };
+  }
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'alerts') refreshAlerts().catch(() => {});
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => alarm.name !== 'alerts' && serial(async () => {
   if (alarm.name !== 'tick') {
     const [kind, entryId, start] = alarm.name.split('|');
     const cfg = await loadConfig();
@@ -301,6 +351,8 @@ async function handle(msg, sender) {
       const { watchHistory, positions } = await chrome.storage.local.get(['watchHistory', 'positions']);
       return { seconds: resumeSeconds(positionFor(msg.id, watchHistory, positions)) };
     }
+    case 'alerts-refresh':
+      return refreshAlerts(Boolean(msg.force));
     case 'fb-check':
       return { scheduled: tab ? await fbScheduled(tab.id) : false };
     default:

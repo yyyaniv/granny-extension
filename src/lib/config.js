@@ -1,6 +1,7 @@
 // Config defaults, migration and validation (pure).
 
 import { DEFAULT_PROVIDER, PROVIDERS, providerFor } from './power-providers.js';
+import { OBLASTS } from './alerts.js';
 
 export const ALL_DAYS = [1, 2, 3, 4, 5, 6, 0];
 export const ENTRY_TYPES = ['youtube-channel', 'youtube-video', 'facebook-profile'];
@@ -159,6 +160,22 @@ function normPower(raw) {
   return { enabled: raw.enabled !== false, provider, group };
 }
 
+// Air raid alerts (alerts.in.ua): the place to watch. The token is not here: it stays in storage.local only.
+export function defaultAlerts() {
+  return { enabled: true, oblast: '27', raion: 'Самбірський район', hromada: 'Рудківська територіальна громада' };
+}
+
+function normAlerts(raw) {
+  const d = defaultAlerts();
+  if (!raw || typeof raw !== 'object') return d;
+  return {
+    enabled: raw.enabled !== false,
+    oblast: OBLASTS.some((o) => o.uid === str(raw.oblast)) ? str(raw.oblast) : d.oblast,
+    raion: typeof raw.raion === 'string' ? str(raw.raion).slice(0, 80) : d.raion,
+    hromada: typeof raw.hromada === 'string' ? str(raw.hromada).slice(0, 80) : d.hromada,
+  };
+}
+
 export function defaultSchedule() {
   return [
     { id: 'sample-rosary', name: 'Вервиця', type: 'youtube-channel', url: 'https://www.youtube.com/@ugcctv', keywords: 'ВЕРВИЦЯ ЄДНАЄ', days: [...ALL_DAYS], time: '18:00', warnMinutes: 3, enabled: false },
@@ -174,6 +191,7 @@ export function defaultConfig() {
     news: defaultNews(),
     weather: defaultWeather(),
     power: defaultPower(),
+    alerts: defaultAlerts(),
     hideShortsComments: true,
     fullscreenOnStream: true,
     church: 'new',
@@ -237,6 +255,7 @@ export function normalizeConfig(raw) {
     news: list(r.news, normTile, defaultNews),
     weather: normWeather(r.weather),
     power: normPower(r.power),
+    alerts: normAlerts(r.alerts),
     hideShortsComments: r.hideShortsComments !== false,
     fullscreenOnStream: r.fullscreenOnStream !== false,
     // church holidays on the home page: 'new' (OCU/UGCC since 2023), 'old' (Julian) or 'off'

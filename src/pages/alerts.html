@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <title>Тривоги</title>
+  <link rel="stylesheet" href="common.css">
+  <link rel="stylesheet" href="alerts.css">
+</head>
+<body class="onescreen alerts-page">
+  <header class="pagehead">
+    <a class="big muted back" href="home.html" data-nav data-autofocus>◀ Назад</a>
+    <h1>🚨 Тривоги</h1>
+  </header>
+  <main class="fill amain">
+    <section class="mapcol">
+      <div id="tiles" class="otiles" role="img" aria-label="Карта тривог по областях"></div>
+      <p class="legend"><span class="sw full"></span> тривога по всій області <span class="sw part"></span> тривога в частині області</p>
+    </section>
+    <section id="mine" class="minecol"></section>
+  </main>
+  <p class="foot"><span id="src" class="src"></span> <a id="site" class="big small muted sitebtn" href="https://alerts.in.ua/" data-nav>🗺 Велика карта на сайті</a></p>
+  <script type="module" src="alerts.js"></script>
+</body>
+</html>

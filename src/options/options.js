@@ -3,6 +3,7 @@ import { normalizeConfig, migrateConfig, normalizeEntry, validateEntry, validate
 import { DAY_NAMES_SHORT } from '../lib/datetime.js';
 import { getFolderId, listSaved, createCategory, deleteCategory } from '../lib/saved.js';
 import { PROVIDERS, providerFor } from '../lib/power-providers.js';
+import { OBLASTS } from '../lib/alerts.js';
 import { geocodeUrl, parseGeocode, parsePlaceQuery, geocodeNames, mergePlaces } from '../lib/weather.js';
 
 const $ = (id) => document.getElementById(id);
@@ -240,6 +241,54 @@ function initPower() {
   $('power-group').addEventListener('change', (e) => { cfg.power.group = e.target.value; persist(); });
 }
 
+// ---------------- air raid alerts ----------------
+// The token goes to storage.local only (not sync, not the backup file): it never leaves this laptop.
+const ALERT_ERRORS = {
+  token: 'Токен не підходить (неправильний, ще не активований або відкликаний). Чи відповіли ви на лист від alerts.in.ua?',
+  limit: 'Забагато запитів, спробуйте за хвилину.',
+  blocked: 'alerts.in.ua не пускає з цієї адреси (403).',
+  offline: 'Немає зв’язку з alerts.in.ua. Перевірте інтернет.',
+  'no-token': 'Токен ще не введено.',
+};
+
+function renderAlerts() {
+  $('alerts-on').checked = cfg.alerts.enabled;
+  $('alerts-oblast').value = cfg.alerts.oblast;
+  $('alerts-raion').value = cfg.alerts.raion;
+  $('alerts-hromada').value = cfg.alerts.hromada;
+}
+
+async function showAlertsState(result) {
+  const { alertsToken, alertsCache } = await chrome.storage.local.get(['alertsToken', 'alertsCache']);
+  let text = alertsToken ? 'Токен збережено.' : 'Токен ще не введено: тривоги на головній не показуються.';
+  if (result && result.ok && !result.skipped) text = `✅ Працює: зараз в Україні ${result.count} активних тривог і загроз.`;
+  else if (result && !result.ok) text = `❌ ${ALERT_ERRORS[result.error] || `Помилка: ${result.error}`}`;
+  else if (alertsToken && alertsCache && alertsCache.at) text += ` Останнє оновлення о ${new Date(alertsCache.at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })}.`;
+  $('alerts-state').textContent = text;
+}
+
+function initAlerts() {
+  $('alerts-oblast').replaceChildren(...OBLASTS.map((o) => h('option', { value: o.uid }, o.name)).sort((a, b) => a.textContent.localeCompare(b.textContent, 'uk')));
+  $('alerts-on').addEventListener('change', (e) => { cfg.alerts.enabled = e.target.checked; persist(); });
+  $('alerts-oblast').addEventListener('change', (e) => { cfg.alerts.oblast = e.target.value; persist(); });
+  $('alerts-raion').addEventListener('change', (e) => { cfg.alerts.raion = e.target.value.trim(); persist(); });
+  $('alerts-hromada').addEventListener('change', (e) => { cfg.alerts.hromada = e.target.value.trim(); persist(); });
+  $('alerts-save').addEventListener('click', async () => {
+    const token = $('alerts-token').value.trim();
+    if (!token) { $('alerts-state').textContent = 'Вставте токен у поле вище.'; return; }
+    await chrome.storage.local.set({ alertsToken: token });
+    $('alerts-token').value = '';
+    $('alerts-state').textContent = 'Перевіряю…';
+    const r = await chrome.runtime.sendMessage({ type: 'alerts-refresh', force: true }).catch(() => null);
+    showAlertsState(r || { ok: false, error: 'offline' });
+  });
+  $('alerts-clear').addEventListener('click', async () => {
+    await chrome.storage.local.remove(['alertsToken', 'alertsCache']);
+    showAlertsState();
+  });
+  showAlertsState();
+}
+
 // ---------------- topics ----------------
 function renderTopics() {
   const box = $('topics');
@@ -417,6 +466,7 @@ function renderAll() {
   renderNews();
   renderWeather();
   renderPower();
+  renderAlerts();
   $('hideShorts').checked = cfg.hideShortsComments;
   $('fullscreen').checked = cfg.fullscreenOnStream;
   $('church').value = cfg.church;
@@ -432,6 +482,7 @@ async function init() {
   initSaved();
   initWeather();
   initPower();
+  initAlerts();
   $('church').addEventListener('change', (e) => { cfg.church = e.target.value; persist(); });
   renderAll();
   // First run: store defaults so that background sees a config.

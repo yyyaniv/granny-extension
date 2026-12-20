@@ -6,6 +6,7 @@ import { getWeather } from './weather-data.js';
 import { shortLine } from '../lib/weather.js';
 import { homeLine } from '../lib/power.js';
 import { getPower, slotsFor } from './power-data.js';
+import { homeAlertLine } from '../lib/alerts.js';
 import { feastNotice, feastLine, fastOn } from '../lib/church.js';
 
 const tiles = document.getElementById('tiles');
@@ -52,6 +53,7 @@ async function render() {
   tick();
   showWeather();
   showPower();
+  showAlert();
   const first = tiles.querySelector('[data-nav]');
   if (first && !document.activeElement.closest?.('[data-nav]')) first.focus();
 }
@@ -75,6 +77,25 @@ async function showPower() {
   box.textContent = line ? `${line.text} ›` : '';
   box.classList.toggle('is-off', line?.state === 'off');
   box.hidden = !line;
+}
+
+// Air raid alerts: the background fetches them once a minute; here only the line (where in my oblast).
+// Hidden until a token is entered in the settings.
+let alertAsked = 0;
+async function showAlert() {
+  const box = document.getElementById('alert');
+  const { alertsToken, alertsCache } = await chrome.storage.local.get(['alertsToken', 'alertsCache']).catch(() => ({}));
+  if (!cfg || !cfg.alerts.enabled || !alertsToken) { box.hidden = true; return; }
+  const now = Date.now();
+  // the page was opened after a pause (Chrome asleep): ask for fresh data at once
+  if ((!alertsCache || now - (alertsCache.at || 0) > 70000) && now - alertAsked > 20000) {
+    alertAsked = now;
+    chrome.runtime.sendMessage({ type: 'alerts-refresh' }).catch(() => {});
+  }
+  const line = homeAlertLine(alertsCache, cfg.alerts, now);
+  box.textContent = `${line.text} ›`;
+  box.className = `alert is-${line.state}`;
+  box.hidden = false;
 }
 
 // Paused by the grandson: show Chrome's own new tab page (or a short note if that fails).
@@ -107,7 +128,13 @@ function start() {
   setInterval(tick, 1000);
   setInterval(showWeather, 15 * 60000);
   setInterval(showPower, 60000); // the text depends on the time; the data itself is cached for 15 min
-  chrome.storage.onChanged.addListener(() => render());
+  setInterval(showAlert, 30000); // old data turns into «невідомо» even when nothing new arrives
+  // fresh outage/alert data only redraws its own line: a full render would steal the focus every minute
+  chrome.storage.onChanged.addListener((changes) => {
+    const keys = Object.keys(changes);
+    if (keys.every((k) => k === 'alertsCache' || k === 'powerCache')) { if (changes.alertsCache) showAlert(); return; }
+    render();
+  });
 }
 
 handlePaused().then((paused) => { if (!paused) start(); });
